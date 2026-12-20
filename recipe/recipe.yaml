@@ -1,0 +1,70 @@
+schema_version: 1
+
+context:
+  version: "1.1.16"
+
+package:
+  name: nss_wrapper
+  version: ${{ version }}
+
+source:
+  url: https://ftp.samba.org/pub/cwrap/nss_wrapper-${{ version }}.tar.gz
+  sha256: dc79ab072779be4403b45b60cd044dd13780d4bb9675d27abf1932ada7c8a88d
+
+build:
+  number: 1
+  skip: not linux
+  dynamic_linking:
+    overlinking_behavior: error
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cmake
+    - make
+  # No run_exports: libnss_wrapper is only ever injected with LD_PRELOAD by
+  # test harnesses, nothing links against it, so a host dependency on it
+  # should not pin consumers at runtime.
+
+tests:
+  - script:
+      # Resolve a user and group that only exist in the wrapper's files.
+      - echo 'cfuser:x:4242:4343:CF User:/nonexistent:/bin/false' > passwd
+      - echo 'cfgroup:x:4343:' > group
+      - export NSS_WRAPPER_PASSWD=$PWD/passwd NSS_WRAPPER_GROUP=$PWD/group
+      - LD_PRELOAD=$PREFIX/lib/libnss_wrapper.so python -c "import pwd, grp; assert pwd.getpwnam('cfuser').pw_uid == 4242; assert grp.getgrgid(4343).gr_name == 'cfgroup'"
+      - "! python -c \"import pwd; pwd.getpwnam('cfuser')\""
+    requirements:
+      run:
+        - python
+  - package_contents:
+      strict: true
+      lib:
+        - nss_wrapper
+      files:
+        - bin/nss_wrapper.pl
+        - lib/libnss_wrapper.so*
+        - lib/cmake/nss_wrapper/*.cmake
+        - lib/pkgconfig/nss_wrapper.pc
+        - share/man/man1/nss_wrapper.1
+
+about:
+  license: BSD-3-Clause
+  license_file: LICENSE
+  summary: A wrapper for the user, group and hosts NSS API
+  description: |
+    There are projects that need to be able to create, modify, and delete Unix
+    users. Others just switch user IDs to interact with the system on behalf
+    of another user (e.g. a user space file server). To be able to test
+    applications like these, you need to grant privileges to modify the passwd
+    and group files. With nss_wrapper it is possible to define your own passwd
+    and group files to be used the software while it is under test. The
+    nss_wrapper also allows you to create a hosts file to set up name
+    resolution for the addresses you use with socket_wrapper.
+  homepage: https://cwrap.org/nss_wrapper.html
+  repository: https://git.samba.org/?p=nss_wrapper.git
+
+extra:
+  recipe-maintainers:
+    - chrisburr
